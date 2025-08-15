@@ -1,0 +1,1839 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { getFirestore, doc, setDoc, getDoc, collection, addDoc, onSnapshot, query, where, updateDoc, arrayUnion, serverTimestamp, runTransaction } from 'firebase/firestore';
+import { ArrowRight, Package, Plane, Search, ShoppingCart, User, Plus, Send, MapPin, Truck, CheckCircle, Clock, Check, XCircle, Briefcase, History, Ticket, Minus, MessageSquare, LogOut, ShieldCheck, Wallet, DollarSign } from 'lucide-react';
+
+// --- Airport Data ---
+const airportList = [
+    {"iata":"ALG","name":"Houari Boumediene Airport","city":"Algiers","country":"Algeria"},
+    {"iata":"ORN","name":"Oran Es Sénia Airport","city":"Oran","country":"Algeria"},
+    {"iata":"CZL","name":"Mohamed Boudiaf Int'l Airport","city":"Constantine","country":"Algeria"},
+    {"iata":"AAE","name":"Rabah Bitat Airport","city":"Annaba","country":"Algeria"},
+    {"iata":"CDG","name":"Charles de Gaulle Airport","city":"Paris","country":"France"},
+    {"iata":"ORY","name":"Orly Airport","city":"Paris","country":"France"},
+    {"iata":"MRS","name":"Marseille Provence Airport","city":"Marseille","country":"France"},
+    {"iata":"LYS","name":"Lyon–Saint-Exupéry Airport","city":"Lyon","country":"France"},
+    {"iata":"NCE","name":"Nice Côte d'Azur Airport","city":"Nice","country":"France"},
+    {"iata":"TLS","name":"Toulouse–Blagnac Airport","city":"Toulouse","country":"France"},
+    {"iata":"IST","name":"Istanbul Airport","city":"Istanbul","country":"Turkey"},
+    {"iata":"AYT","name":"Antalya Airport","city":"Antalya","country":"Turkey"},
+    {"iata":"DXB","name":"Dubai International Airport","city":"Dubai","country":"UAE"},
+    {"iata":"AUH","name":"Abu Dhabi International Airport","city":"Abu Dhabi","country":"UAE"},
+    {"iata":"JFK","name":"John F. Kennedy Int'l Airport","city":"New York","country":"USA"},
+    {"iata":"LAX","name":"Los Angeles Int'l Airport","city":"Los Angeles","country":"USA"},
+    {"iata":"ORD","name":"O'Hare International Airport","city":"Chicago","country":"USA"},
+    {"iata":"MIA","name":"Miami International Airport","city":"Miami","country":"USA"},
+    {"iata":"LHR","name":"Heathrow Airport","city":"London","country":"UK"},
+    {"iata":"LGW","name":"Gatwick Airport","city":"London","country":"UK"},
+    {"iata":"BCN","name":"Barcelona–El Prat Airport","city":"Barcelona","country":"Spain"},
+    {"iata":"MAD","name":"Madrid–Barajas Airport","city":"Madrid","country":"Spain"},
+    {"iata":"FCO","name":"Leonardo da Vinci–Fiumicino Airport","city":"Rome","country":"Italy"},
+    {"iata":"MXP","name":"Milan Malpensa Airport","city":"Milan","country":"Italy"},
+    {"iata":"YUL","name":"Montréal–Trudeau Int'l Airport","city":"Montreal","country":"Canada"},
+    {"iata":"YYZ","name":"Toronto Pearson Int'l Airport","city":"Toronto","country":"Canada"},
+    {"iata":"FRA","name":"Frankfurt Airport","city":"Frankfurt","country":"Germany"},
+    {"iata":"MUC","name":"Munich Airport","city":"Munich","country":"Germany"},
+    {"iata":"CAI","name":"Cairo International Airport","city":"Cairo","country":"Egypt"},
+    {"iata":"TUN","name":"Tunis–Carthage Airport","city":"Tunis","country":"Tunisia"},
+    {"iata":"CMN","name":"Mohammed V Int'l Airport","city":"Casablanca","country":"Morocco"},
+    {"iata":"RAK","name":"Marrakesh Menara Airport","city":"Marrakesh","country":"Morocco"},
+    {"iata":"DOH","name":"Hamad International Airport","city":"Doha","country":"Qatar"},
+    {"iata":"JED","name":"King Abdulaziz Int'l Airport","city":"Jeddah","country":"Saudi Arabia"},
+    {"iata":"AMS","name":"Amsterdam Airport Schiphol","city":"Amsterdam","country":"Netherlands"},
+    {"iata":"BRU","name":"Brussels Airport","city":"Brussels","country":"Belgium"},
+    {"iata":"GVA","name":"Geneva Airport","city":"Geneva","country":"Switzerland"},
+    {"iata":"ZRH","name":"Zurich Airport","city":"Zurich","country":"Switzerland"},
+    {"iata":"LIS","name":"Lisbon Airport","city":"Lisbon","country":"Portugal"},
+    {"iata":"BEY","name":"Beirut–Rafic Hariri Int'l Airport","city":"Beirut","country":"Lebanon"},
+    {"iata":"AMM","name":"Queen Alia International Airport","city":"Amman","country":"Jordan"},
+    {"iata":"PEK","name":"Beijing Capital Int'l Airport","city":"Beijing","country":"China"},
+    {"iata":"PVG","name":"Shanghai Pudong Int'l Airport","city":"Shanghai","country":"China"},
+    {"iata":"CAN","name":"Guangzhou Baiyun Int'l Airport","city":"Guangzhou","country":"China"},
+];
+
+
+// --- Firebase Configuration ---
+const firebaseConfig = typeof __firebase_config !== 'undefined'
+    ? JSON.parse(__firebase_config)
+    : {
+        apiKey: "YOUR_API_KEY",
+        authDomain: "YOUR_AUTH_DOMAIN",
+        projectId: "YOUR_PROJECT_ID",
+        storageBucket: "YOUR_STORAGE_BUCKET",
+        messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+        appId: "YOUR_APP_ID"
+      };
+
+// --- Firebase Initialization ---
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+// --- Platform Configuration ---
+const COMMISSION_RATE = 0.10; // 10% commission
+
+// --- Path Helpers ---
+const paths = {
+    user: (userId) => `artifacts/${appId}/users/${userId}`,
+    products: () => `artifacts/${appId}/public/data/products`,
+    product: (productId) => `artifacts/${appId}/public/data/products/${productId}`,
+    requests: () => `artifacts/${appId}/public/data/requests`,
+    request: (requestId) => `artifacts/${appId}/public/data/requests/${requestId}`,
+    itineraries: () => `artifacts/${appId}/public/data/itineraries`,
+    itinerary: (itineraryId) => `artifacts/${appId}/public/data/itineraries/${itineraryId}`,
+    chats: () => `artifacts/${appId}/public/data/chats`,
+    chat: (chatId) => `artifacts/${appId}/public/data/chats/${chatId}`,
+};
+
+
+// --- Main App Component ---
+export default function App() {
+    const [user, setUser] = useState(null);
+    const [userData, setUserData] = useState(null);
+    const [isAuthReady, setIsAuthReady] = useState(false);
+    const [modal, setModal] = useState({ isOpen: false, title: '', content: null });
+
+    const showModal = (title, content) => setModal({ isOpen: true, title, content });
+    const hideModal = () => setModal({ isOpen: false, title: '', content: null });
+
+    useEffect(() => {
+        const unsubscribe = onAuthStateChanged(auth, (user) => {
+            setUser(user);
+            setIsAuthReady(true);
+        });
+        return () => unsubscribe();
+    }, []);
+
+    useEffect(() => {
+        if (user) {
+            const userDocRef = doc(db, paths.user(user.uid));
+            const unsubscribe = onSnapshot(userDocRef, (doc) => {
+                if (doc.exists()) {
+                    setUserData(doc.data());
+                }
+            });
+            return () => unsubscribe();
+        } else {
+            setUserData(null);
+        }
+    }, [user]);
+
+    const handleRoleSelect = async (role) => {
+        if (user) {
+            const userDocRef = doc(db, paths.user(user.uid));
+            await updateDoc(userDocRef, { role: role });
+        }
+    };
+
+    const handleSignOut = async () => {
+        await signOut(auth);
+    };
+    
+    const renderContent = () => {
+        if (!isAuthReady) {
+            return <LoadingScreen />;
+        }
+        if (!user) {
+            return <AuthScreen />;
+        }
+        if (userData?.status === 'pending') {
+            return <VerificationPendingScreen userId={user.uid} />;
+        }
+        if (userData?.status === 'verified' && !userData.role) {
+            return <RoleSelectionScreen onSelectRole={handleRoleSelect} />;
+        }
+        if (userData?.status === 'verified' && userData.role) {
+            const props = { userId: user.uid, userData, showModal, hideModal };
+            switch (userData.role) {
+                case 'manufacturer':
+                    return <ManufacturerDashboard {...props} />;
+                case 'customer':
+                    return <CustomerDashboard {...props} />;
+                case 'traveler':
+                    return <TravelerDashboard {...props} />;
+                default:
+                    return <RoleSelectionScreen onSelectRole={handleRoleSelect} />;
+            }
+        }
+        return <LoadingScreen />;
+    };
+
+    return (
+        <div className="bg-gray-100 min-h-screen font-sans text-gray-800">
+            <Header logoUrl="https://storage.googleapis.com/gemini-prod-us-west1-4559a4bb5031/uploaded/download%20(2).png-08884ece-8dce-4a5e-b38e-fb6da2436265" onReset={() => handleRoleSelect(null)} onSignOut={handleSignOut} userId={user?.uid} userLoggedIn={!!user} />
+            <main className="p-4 md:p-8">
+                {renderContent()}
+            </main>
+            <Modal isOpen={modal.isOpen} onClose={hideModal} title={modal.title}>
+                {modal.content}
+            </Modal>
+        </div>
+    );
+}
+
+// --- Components ---
+
+const Modal = ({ isOpen, onClose, title, children }) => {
+    if (!isOpen) return null;
+    return (
+        <div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex justify-center items-center p-4">
+            <div className="bg-white p-6 rounded-lg shadow-xl w-full max-w-md transform transition-all animate-fade-in-up">
+                <div className="flex justify-between items-center mb-4 border-b pb-3">
+                    <h3 className="text-xl font-semibold text-gray-800">{title}</h3>
+                    <button onClick={onClose} className="text-gray-500 hover:text-gray-800 text-3xl font-light leading-none">&times;</button>
+                </div>
+                <div>{children}</div>
+            </div>
+        </div>
+    );
+};
+
+const AirportAutocomplete = ({ value, onChange, placeholder }) => {
+    const [inputValue, setInputValue] = useState(value);
+    const [suggestions, setSuggestions] = useState([]);
+    const [showSuggestions, setShowSuggestions] = useState(false);
+    const wrapperRef = useRef(null);
+
+    useEffect(() => {
+        setInputValue(value);
+    }, [value]);
+
+    useEffect(() => {
+        function handleClickOutside(event) {
+            if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+                setShowSuggestions(false);
+            }
+        }
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, [wrapperRef]);
+
+    const handleInputChange = (e) => {
+        const query = e.target.value;
+        setInputValue(query);
+        if (query.length > 1) {
+            const filteredSuggestions = airportList.filter(airport =>
+                airport.name.toLowerCase().includes(query.toLowerCase()) ||
+                airport.city.toLowerCase().includes(query.toLowerCase()) ||
+                airport.iata.toLowerCase().includes(query.toLowerCase())
+            );
+            setSuggestions(filteredSuggestions.slice(0, 5));
+            setShowSuggestions(true);
+        } else {
+            setSuggestions([]);
+            setShowSuggestions(false);
+        }
+    };
+
+    const handleSuggestionClick = (suggestion) => {
+        const displayValue = `${suggestion.city}, ${suggestion.country}`;
+        setInputValue(displayValue);
+        onChange(displayValue);
+        setShowSuggestions(false);
+    };
+
+    return (
+        <div className="relative" ref={wrapperRef}>
+            <input
+                type="text"
+                value={inputValue}
+                onChange={handleInputChange}
+                placeholder={placeholder}
+                className="w-full p-2 border rounded"
+                required
+            />
+            {showSuggestions && suggestions.length > 0 && (
+                <ul className="absolute z-10 w-full bg-white border rounded-lg mt-1 max-h-60 overflow-y-auto shadow-lg">
+                    {suggestions.map(suggestion => (
+                        <li
+                            key={suggestion.iata}
+                            onClick={() => handleSuggestionClick(suggestion)}
+                            className="p-2 hover:bg-cyan-100 cursor-pointer"
+                        >
+                            {suggestion.name} ({suggestion.iata})
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+};
+
+
+const Header = ({ logoUrl, onReset, onSignOut, userId, userLoggedIn }) => (
+    <header className="bg-white shadow-md p-4 flex justify-between items-center">
+        <div className="flex items-center space-x-4">
+            <img src={logoUrl} alt="CabaDz Logo" className="h-12 w-auto" />
+        </div>
+        <div className="flex items-center space-x-4">
+            {userId && <span className="text-sm text-gray-500 hidden md:block">UID: {userId}</span>}
+            {userLoggedIn && (
+                 <>
+                    <button
+                        onClick={onReset}
+                        className="bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300 flex items-center"
+                    >
+                        <User className="mr-2 h-5 w-5" /> Change Role
+                    </button>
+                    <button
+                        onClick={onSignOut}
+                        className="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300 flex items-center"
+                    >
+                        <LogOut className="mr-2 h-5 w-5" /> Sign Out
+                    </button>
+                </>
+            )}
+        </div>
+    </header>
+);
+
+const LoadingScreen = () => (
+    <div className="flex justify-center items-center h-screen">
+        <div className="animate-spin rounded-full h-32 w-32 border-t-2 border-b-2 border-cyan-500"></div>
+    </div>
+);
+
+// --- AUTH COMPONENTS ---
+
+const AuthScreen = () => {
+    const [isLogin, setIsLogin] = useState(true);
+
+    return (
+        <div className="max-w-md mx-auto mt-10">
+            <div className="bg-white p-8 rounded-xl shadow-lg">
+                <div className="flex justify-center mb-6">
+                    <button onClick={() => setIsLogin(true)} className={`py-2 px-6 font-semibold rounded-l-lg ${isLogin ? 'bg-cyan-500 text-white' : 'bg-gray-200'}`}>Login</button>
+                    <button onClick={() => setIsLogin(false)} className={`py-2 px-6 font-semibold rounded-r-lg ${!isLogin ? 'bg-cyan-500 text-white' : 'bg-gray-200'}`}>Sign Up</button>
+                </div>
+                {isLogin ? <Login /> : <Signup />}
+            </div>
+        </div>
+    );
+};
+
+const Login = () => {
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [error, setError] = useState('');
+
+    const handleLogin = async (e) => {
+        e.preventDefault();
+        setError('');
+        try {
+            await signInWithEmailAndPassword(auth, email, password);
+        } catch (err) {
+            setError(err.message);
+        }
+    };
+
+    return (
+        <form onSubmit={handleLogin} className="space-y-4">
+            <h2 className="text-2xl font-bold text-center">Login</h2>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="w-full p-2 border rounded" required/>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="w-full p-2 border rounded" required/>
+            {error && <p className="text-red-500 text-sm">{error}</p>}
+            <button type="submit" className="w-full bg-cyan-500 text-white py-2 rounded-lg hover:bg-cyan-600">Login</button>
+        </form>
+    );
+};
+
+const Signup = () => {
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [name, setName] = useState('');
+    const [error, setError] = useState('');
+
+    const handleSignup = async (e) => {
+        e.preventDefault();
+        setError('');
+        try {
+            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+            const user = userCredential.user;
+            await setDoc(doc(db, paths.user(user.uid)), {
+                uid: user.uid,
+                email: user.email,
+                name: name,
+                status: 'pending',
+                walletBalance: 0,
+                createdAt: serverTimestamp(),
+            });
+        } catch (err) {
+            setError(err.message);
+        }
+    };
+
+    return (
+        <form onSubmit={handleSignup} className="space-y-4">
+            <h2 className="text-2xl font-bold text-center">Sign Up</h2>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full Name" className="w-full p-2 border rounded" required/>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="w-full p-2 border rounded" required/>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="w-full p-2 border rounded" required/>
+            <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Simulated ID Upload (KYC)</label>
+                <input type="file" className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-cyan-50 file:text-cyan-700 hover:file:bg-cyan-100" required />
+                <p className="text-xs text-gray-500 mt-1">In a real app, this would use a secure ID verification service.</p>
+            </div>
+            {error && <p className="text-red-500 text-sm">{error}</p>}
+            <button type="submit" className="w-full bg-cyan-500 text-white py-2 rounded-lg hover:bg-cyan-600">Sign Up</button>
+        </form>
+    );
+};
+
+const VerificationPendingScreen = ({ userId }) => {
+    const handleManualVerification = async () => {
+        const userDocRef = doc(db, paths.user(userId));
+        await updateDoc(userDocRef, { status: 'verified' });
+    };
+
+    return (
+        <div className="text-center max-w-lg mx-auto">
+            <ShieldCheck className="h-16 w-16 text-yellow-500 mx-auto mb-4" />
+            <h1 className="text-3xl font-bold text-gray-800">Verification Pending</h1>
+            <p className="text-gray-600 mt-4">Thank you for signing up! Your account is currently under review for verification. This process usually takes 24-48 hours.</p>
+            <p className="text-gray-600 mt-2">You will be able to access the app once your account is approved.</p>
+            <div className="mt-6 p-4 bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 rounded-lg">
+                <p className="font-bold">For Demonstration Purposes Only:</p>
+                <p>In a real application, an administrator would review your submitted documents. Click the button below to simulate this approval.</p>
+                <button onClick={handleManualVerification} className="mt-2 bg-green-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-green-600">
+                    Simulate Admin Approval
+                </button>
+            </div>
+        </div>
+    );
+};
+
+
+const RoleSelectionScreen = ({ onSelectRole }) => (
+    <div className="text-center">
+        <h1 className="text-4xl font-bold mb-4 text-cyan-700">Welcome to CabaDz</h1>
+        <p className="text-lg text-gray-600 mb-8">Connect, Ship, and Receive with ease. Who are you today?</p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-4xl mx-auto">
+            <RoleCard
+                icon={<Package className="h-16 w-16 text-cyan-500" />}
+                title="Manufacturer"
+                description="List your goods and expand your market reach."
+                onClick={() => onSelectRole('manufacturer')}
+            />
+            <RoleCard
+                icon={<ShoppingCart className="h-16 w-16 text-cyan-500" />}
+                title="Customer"
+                description="Find products you need or request items from anywhere."
+                onClick={() => onSelectRole('customer')}
+            />
+            <RoleCard
+                icon={<Plane className="h-16 w-16 text-cyan-500" />}
+                title="Traveler"
+                description="Utilize your extra luggage space and earn money."
+                onClick={() => onSelectRole('traveler')}
+            />
+        </div>
+    </div>
+);
+
+const RoleCard = ({ icon, title, description, onClick }) => (
+    <div
+        onClick={onClick}
+        className="bg-white p-8 rounded-xl shadow-lg hover:shadow-2xl transform hover:-translate-y-2 transition-all duration-300 cursor-pointer flex flex-col items-center"
+    >
+        {icon}
+        <h3 className="text-2xl font-semibold mt-4 mb-2">{title}</h3>
+        <p className="text-gray-500 text-center">{description}</p>
+        <button className="mt-6 bg-cyan-500 text-white font-bold py-2 px-6 rounded-full hover:bg-cyan-600 transition duration-300 flex items-center">
+            Continue <ArrowRight className="ml-2 h-5 w-5" />
+        </button>
+    </div>
+);
+
+
+// --- Manufacturer Components ---
+
+const ManufacturerDashboard = ({ userId, userData, showModal, hideModal }) => {
+    const [activeTab, setActiveTab] = useState('products');
+    const [products, setProducts] = useState([]);
+    const [requests, setRequests] = useState([]);
+    const [showAddForm, setShowAddForm] = useState(false);
+
+    useEffect(() => {
+        const q = query(collection(db, paths.products()), where("manufacturerId", "==", userId));
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            const productsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setProducts(productsData);
+        });
+        return () => unsubscribe();
+    }, [userId]);
+
+    useEffect(() => {
+        const q = query(collection(db, paths.requests()), where("manufacturerId", "==", userId));
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            const requestsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setRequests(requestsData);
+        });
+        return () => unsubscribe();
+    }, [userId]);
+
+    const handleAddProduct = async (product) => {
+        await addDoc(collection(db, paths.products()), {
+            ...product,
+            manufacturerId: userId,
+        });
+        setShowAddForm(false);
+    };
+
+    const handleApproveRequest = async (requestId) => {
+        const requestRef = doc(db, paths.request(requestId));
+        await updateDoc(requestRef, { status: 'pending_transport' });
+    };
+
+    const handleDeclineRequest = async (requestId) => {
+        const requestRef = doc(db, paths.request(requestId));
+        await updateDoc(requestRef, { status: 'declined' });
+    };
+
+    const pendingRequests = requests.filter(r => r.status === 'pending_approval');
+    const historicalRequests = requests.filter(r => r.status === 'delivered' || r.status === 'declined');
+
+    const TabButton = ({ tabName, label }) => (
+        <button
+            onClick={() => setActiveTab(tabName)}
+            className={`py-2 px-4 font-semibold rounded-t-lg transition-colors duration-300 ${activeTab === tabName ? 'bg-white text-cyan-700' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
+        >
+            {label}
+        </button>
+    );
+
+    return (
+        <div className="container mx-auto">
+            <div className="flex border-b border-gray-300">
+                <TabButton tabName="products" label="My Products" />
+                <TabButton tabName="requests" label="Incoming Requests" />
+                <TabButton tabName="history" label="Order History" />
+                <TabButton tabName="wallet" label="Wallet" />
+                <TabButton tabName="messages" label="Messages" />
+            </div>
+
+            <div className="bg-white p-6 rounded-b-lg shadow-md">
+                {activeTab === 'products' && (
+                    <div>
+                        <div className="flex justify-end mb-4">
+                             <button
+                                onClick={() => setShowAddForm(!showAddForm)}
+                                className="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300 flex items-center"
+                            >
+                                <Plus className="mr-2 h-5 w-5" /> {showAddForm ? 'Cancel' : 'Add Product'}
+                            </button>
+                        </div>
+                        {showAddForm && <AddProductForm onSubmit={handleAddProduct} />}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {products.length > 0 ? products.map(p => <ProductCard key={p.id} product={p} />) : <p className="col-span-full">You haven't listed any products yet.</p>}
+                        </div>
+                    </div>
+                )}
+                {activeTab === 'requests' && (
+                    <div>
+                        {pendingRequests.length > 0 ? (
+                            <ul className="space-y-4">
+                                {pendingRequests.map(req => (
+                                    <li key={req.id} className="flex flex-col md:flex-row justify-between items-center p-3 border rounded-lg">
+                                        <div>
+                                            <p className="font-bold">{req.productName}</p>
+                                            <p className="text-sm text-gray-700 italic mt-1">"{req.description}"</p>
+                                            <p className="text-sm text-gray-600 mt-2">Quantity: {req.quantity}</p>
+                                            <p className="text-sm text-gray-600 mt-1">
+                                                From: <span className="font-semibold">{req.origin || 'N/A'}</span> <ArrowRight className="inline-block mx-1 h-4 w-4" /> To: <span className="font-semibold">{req.destination}</span>
+                                            </p>
+                                            <p className="text-sm text-gray-500 mt-1">Customer ID: <span className="font-mono text-xs">{req.customerId}</span></p>
+                                        </div>
+                                        <div className="flex gap-2 mt-2 md:mt-0">
+                                            <button onClick={() => handleApproveRequest(req.id)} className="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-3 rounded-lg flex items-center"><Check className="h-5 w-5 mr-1"/>Approve</button>
+                                            <button onClick={() => handleDeclineRequest(req.id)} className="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-3 rounded-lg flex items-center"><XCircle className="h-5 w-5 mr-1"/>Decline</button>
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p>No pending requests.</p>
+                        )}
+                    </div>
+                )}
+                {activeTab === 'history' && (
+                     <div>
+                        {historicalRequests.length > 0 ? (
+                            <ul className="space-y-4">
+                                {historicalRequests.map(req => (
+                                    <li key={req.id} className="p-3 border rounded-lg">
+                                        <RequestStatus request={req} showModal={showModal} hideModal={hideModal} />
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p>No past orders.</p>
+                        )}
+                    </div>
+                )}
+                {activeTab === 'wallet' && <WalletDashboard userId={userId} userData={userData} />}
+                {activeTab === 'messages' && <MessagesDashboard userId={userId} />}
+            </div>
+        </div>
+    );
+};
+
+const AddProductForm = ({ onSubmit }) => {
+    const [product, setProduct] = useState({
+        name: '', quantity: '', price: '', wholesalePrice: '', wholesaleQuantity: '', weight: '', origin: '', description: ''
+    });
+
+    const handleChange = (e) => {
+        const { name, value } = e.target;
+        setProduct(prev => ({ ...prev, [name]: value }));
+    };
+    
+    const handleLocationChange = (fieldName, value) => {
+        setProduct(prev => ({ ...prev, [fieldName]: value }));
+    };
+
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        onSubmit(product);
+        setProduct({ name: '', quantity: '', price: '', wholesalePrice: '', wholesaleQuantity: '', weight: '', origin: '', description: '' });
+    };
+
+    return (
+        <div className="bg-white p-6 rounded-lg shadow-md mb-6">
+            <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <input name="name" value={product.name} onChange={handleChange} placeholder="Product Name" className="p-2 border rounded" required />
+                    <AirportAutocomplete value={product.origin} onChange={(value) => handleLocationChange('origin', value)} placeholder="Select Origin Airport" />
+                    <input name="quantity" type="number" value={product.quantity} onChange={handleChange} placeholder="Quantity" className="p-2 border rounded" required />
+                    <input name="price" type="number" value={product.price} onChange={handleChange} placeholder="Price/Item ($)" className="p-2 border rounded" required />
+                    <input name="weight" type="number" value={product.weight} onChange={handleChange} placeholder="Weight/Item (kg)" className="p-2 border rounded" required />
+                    <input name="wholesalePrice" type="number" value={product.wholesalePrice} onChange={handleChange} placeholder="Wholesale Price ($)" className="p-2 border rounded" />
+                    <input name="wholesaleQuantity" type="number" value={product.wholesaleQuantity} onChange={handleChange} placeholder="Wholesale Quantity Threshold" className="p-2 border rounded" />
+                </div>
+                <textarea name="description" value={product.description} onChange={handleChange} placeholder="Product Description" className="w-full p-2 border rounded" required />
+                <button type="submit" className="w-full bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300">Add Product</button>
+            </form>
+        </div>
+    );
+};
+
+const ProductCard = ({ product, isCustomerView, onRequest }) => (
+    <div className="bg-white rounded-xl shadow-lg overflow-hidden transition-transform duration-300 hover:scale-105 flex flex-col">
+        <div className="p-6 flex-grow">
+            <h3 className="text-xl font-bold text-cyan-900 mb-2">{product.name}</h3>
+            <p className="text-gray-500 italic mb-4">"{product.description}"</p>
+            <div className="space-y-2 text-sm">
+                <p><span className="font-semibold">From:</span> {product.origin}</p>
+                <p><span className="font-semibold">In Stock:</span> {product.quantity}</p>
+                <p><span className="font-semibold">Price:</span> ${product.price} / item</p>
+                <p><span className="font-semibold">Weight:</span> {product.weight} kg / item</p>
+                {product.wholesalePrice && <p><span className="font-semibold">Wholesale:</span> ${product.wholesalePrice} for {product.wholesaleQuantity}+ items</p>}
+            </div>
+        </div>
+        {isCustomerView && (
+            <div className="p-6 pt-0">
+                <button 
+                    onClick={() => onRequest(product)}
+                    className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300 flex items-center justify-center">
+                    <ShoppingCart className="mr-2 h-5 w-5" /> Request Item
+                </button>
+            </div>
+        )}
+    </div>
+);
+
+
+// --- Customer Components ---
+
+const RequestQuantityForm = ({ product, onSubmit, onCancel }) => {
+    const [quantity, setQuantity] = useState(1);
+    const [destination, setDestination] = useState('');
+    const [error, setError] = useState('');
+
+    const handleSubmit = (transportType) => {
+        const numQuantity = parseInt(quantity);
+        if (numQuantity > 0 && numQuantity <= product.quantity && destination.trim() !== '') {
+            onSubmit(numQuantity, destination, transportType);
+        } else {
+            setError('Please enter a valid quantity and destination.');
+        }
+    };
+
+    return (
+        <div className="space-y-4">
+            <p className="mb-2">Enter the quantity and destination for your request.</p>
+            <p className="text-sm text-gray-500 mb-4">Item ships from: <span className="font-semibold">{product.origin}</span></p>
+            <input
+                type="number"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                min="1"
+                max={product.quantity}
+                className="w-full p-2 border rounded"
+                placeholder={`Quantity (Available: ${product.quantity})`}
+                autoFocus
+            />
+            <AirportAutocomplete value={destination} onChange={setDestination} placeholder="Select Destination Airport" />
+            {error && <p className="text-red-500 text-sm mt-2">{error}</p>}
+            <div className="flex justify-end gap-4 pt-2">
+                <button type="button" onClick={onCancel} className="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg">Cancel</button>
+                <button type="button" onClick={() => handleSubmit('direct')} className="bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-2 px-4 rounded-lg">Request from Manufacturer</button>
+                <button type="button" onClick={() => handleSubmit('traveler')} className="bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 px-4 rounded-lg">Find a Traveler</button>
+            </div>
+        </div>
+    );
+};
+
+const CustomerDashboard = ({ userId, userData, showModal, hideModal }) => {
+    const [activeTab, setActiveTab] = useState('marketplace');
+    const [products, setProducts] = useState([]);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [requests, setRequests] = useState([]);
+    const [showRequestForm, setShowRequestForm] = useState(false);
+    const [itineraries, setItineraries] = useState([]);
+    const [originSearch, setOriginSearch] = useState('');
+    const [destinationSearch, setDestinationSearch] = useState('');
+
+    useEffect(() => {
+        const unsubProducts = onSnapshot(collection(db, paths.products()), (snapshot) => {
+            setProducts(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        });
+        const unsubRequests = onSnapshot(query(collection(db, paths.requests()), where("customerId", "==", userId)), (snapshot) => {
+            setRequests(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        });
+        const unsubItineraries = onSnapshot(collection(db, paths.itineraries()), (snapshot) => {
+            setItineraries(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        });
+        return () => { unsubProducts(); unsubRequests(); unsubItineraries(); };
+    }, [userId]);
+
+    const handleRequest = async (product, quantity, destination, transportType) => {
+        hideModal();
+        await addDoc(collection(db, paths.requests()), {
+            customerId: userId,
+            productId: product.id,
+            productName: product.name,
+            description: product.description,
+            manufacturerId: product.manufacturerId,
+            quantity: quantity,
+            weight: product.weight,
+            status: transportType === 'direct' ? 'pending_approval' : 'pending_transport',
+            isMarketplaceRequest: transportType === 'traveler',
+            origin: product.origin,
+            destination: destination,
+        });
+        const message = transportType === 'direct' 
+            ? 'Your request has been sent to the manufacturer for approval.'
+            : 'Your request is now available for travelers to make offers.';
+        showModal('Request Sent!', <p>{message}</p>);
+    };
+
+    const openRequestModal = (product) => {
+        showModal(
+            `Request: ${product.name}`,
+            <RequestQuantityForm product={product} onSubmit={(q, dest, type) => handleRequest(product, q, dest, type)} onCancel={hideModal} />
+        );
+    };
+    
+    const handleWavedRequest = async (requestData) => {
+         await addDoc(collection(db, paths.requests()), {
+            ...requestData,
+            customerId: userId,
+            isWaved: true,
+            status: 'pending_transport',
+        });
+        setShowRequestForm(false);
+        showModal('Request Waved!', <p>Your request for "{requestData.productName}" is now visible to travelers.</p>);
+    };
+    
+    const handleProposeDelivery = async (itinerary, wavedRequestId, fee) => {
+        hideModal();
+        const requestRef = doc(db, paths.request(wavedRequestId));
+        await updateDoc(requestRef, {
+            travelerId: itinerary.travelerId,
+            status: 'customer_offer',
+            transportFee: fee,
+            lastOfferBy: 'customer',
+        });
+        showModal('Proposal Sent!', <p>Your delivery proposal has been sent to the traveler.</p>);
+    };
+    
+    const openProposalModal = (itinerary) => {
+        const proposableRequests = requests.filter(r => r.status === 'pending_transport' && !r.travelerId);
+        showModal(
+            'Propose Delivery to Traveler',
+            <CustomerOfferForm
+                itinerary={itinerary}
+                proposableRequests={proposableRequests}
+                onSubmit={handleProposeDelivery}
+                onCancel={hideModal}
+            />
+        );
+    };
+
+    const filteredProducts = products.filter(p => p.name.toLowerCase().includes(searchTerm.toLowerCase()));
+    const filteredItineraries = itineraries.filter(i => {
+        const fromMatch = i.from.toLowerCase().includes(originSearch.toLowerCase());
+        const toMatch = i.to.toLowerCase().includes(destinationSearch.toLowerCase());
+        return fromMatch && toMatch;
+    });
+
+    const TabButton = ({ tabName, label }) => (
+        <button
+            onClick={() => setActiveTab(tabName)}
+            className={`py-2 px-4 font-semibold rounded-t-lg transition-colors duration-300 ${activeTab === tabName ? 'bg-white text-cyan-700' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
+        >
+            {label}
+        </button>
+    );
+
+    return (
+        <div className="container mx-auto">
+            <div className="flex border-b border-gray-300">
+                <TabButton tabName="marketplace" label="Marketplace" />
+                <TabButton tabName="itineraries" label="Available Itineraries" />
+                <TabButton tabName="orders" label="My Orders" />
+                <TabButton tabName="wallet" label="Wallet" />
+                <TabButton tabName="messages" label="Messages" />
+            </div>
+
+            <div className="bg-white p-6 rounded-b-lg shadow-md">
+                {activeTab === 'marketplace' && (
+                    <div>
+                        <div className="mb-6 flex flex-col md:flex-row gap-4">
+                            <div className="relative flex-grow">
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                                <input
+                                    type="text"
+                                    placeholder="Search for products..."
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                    className="w-full p-3 pl-10 border rounded-lg shadow-sm"
+                                />
+                            </div>
+                            <button
+                                onClick={() => setShowRequestForm(!showRequestForm)}
+                                className="bg-purple-500 hover:bg-purple-600 text-white font-bold py-3 px-6 rounded-lg transition duration-300 flex items-center justify-center"
+                            >
+                                <Plus className="mr-2 h-5 w-5" /> {showRequestForm ? 'Cancel Request' : "Can't find it? Wave a Request"}
+                            </button>
+                        </div>
+                        {showRequestForm && <WavedRequestForm onSubmit={handleWavedRequest} />}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {filteredProducts.length > 0 ? filteredProducts.map(p => <ProductCard key={p.id} product={p} isCustomerView={true} onRequest={openRequestModal} />) : <p>No products found.</p>}
+                        </div>
+                    </div>
+                )}
+
+                {activeTab === 'itineraries' && (
+                    <div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                            <AirportAutocomplete value={originSearch} onChange={setOriginSearch} placeholder="Search by Origin" />
+                            <AirportAutocomplete value={destinationSearch} onChange={setDestinationSearch} placeholder="Search by Destination" />
+                        </div>
+                        <div className="space-y-4">
+                            {filteredItineraries.length > 0 ? filteredItineraries.map(i => <SimpleItineraryCard key={i.id} itinerary={i} onPropose={() => openProposalModal(i)} />) : <p>No matching itineraries found.</p>}
+                        </div>
+                    </div>
+                )}
+
+                {activeTab === 'orders' && (
+                    <CustomerRequests userId={userId} requests={requests} showModal={showModal} hideModal={hideModal} />
+                )}
+                
+                {activeTab === 'wallet' && <WalletDashboard userId={userId} userData={userData} />}
+                {activeTab === 'messages' && <MessagesDashboard userId={userId} />}
+            </div>
+        </div>
+    );
+};
+
+const WavedRequestForm = ({ onSubmit }) => {
+    const [request, setRequest] = useState({ productName: '', description: '', destination: '' });
+
+    const handleLocationChange = (fieldName, value) => {
+        setRequest(prev => ({ ...prev, [fieldName]: value }));
+    };
+
+    const handleChange = (e) => {
+        const { name, value } = e.target;
+        setRequest(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        onSubmit(request);
+        setRequest({ productName: '', description: '', destination: '' });
+    };
+
+    return (
+        <div className="bg-white p-6 rounded-lg shadow-md mb-6">
+            <h3 className="text-xl font-bold text-purple-700 mb-4">Request a Custom Item</h3>
+            <form onSubmit={handleSubmit} className="space-y-4">
+                <input name="productName" value={request.productName} onChange={handleChange} placeholder="Product Name" className="w-full p-2 border rounded" required />
+                <AirportAutocomplete value={request.destination} onChange={(value) => handleLocationChange('destination', value)} placeholder="Select Destination Airport" />
+                <textarea name="description" value={request.description} onChange={handleChange} placeholder="Product Description (include links if possible)" className="w-full p-2 border rounded" required />
+                <button type="submit" className="w-full bg-purple-500 hover:bg-purple-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300">Submit Waved Request</button>
+            </form>
+        </div>
+    );
+};
+
+const CustomerOfferForm = ({ itinerary, proposableRequests, onSubmit, onCancel }) => {
+    const [selectedRequest, setSelectedRequest] = useState('');
+    const [fee, setFee] = useState('');
+    const [error, setError] = useState('');
+
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        if (selectedRequest && fee > 0) {
+            onSubmit(itinerary, selectedRequest, parseFloat(fee));
+        } else {
+            setError('Please select a request and enter a valid fee.');
+        }
+    };
+
+    return (
+        <form onSubmit={handleSubmit} className="space-y-4">
+            <p>Select one of your pending requests to propose to the traveler for the route <span className="font-semibold">{itinerary.from} to {itinerary.to}</span>.</p>
+            <select value={selectedRequest} onChange={(e) => setSelectedRequest(e.target.value)} className="w-full p-2 border rounded" required>
+                <option value="" disabled>Select your request</option>
+                {proposableRequests.length > 0 ? (
+                    proposableRequests.map(req => <option key={req.id} value={req.id}>{req.productName}</option>)
+                ) : (
+                    <option disabled>You have no available requests for this route</option>
+                )}
+            </select>
+            <input
+                type="number"
+                value={fee}
+                onChange={(e) => setFee(e.target.value)}
+                placeholder="Proposed Transport Fee ($)"
+                className="w-full p-2 border rounded"
+                required
+            />
+            {error && <p className="text-red-500 text-sm">{error}</p>}
+            <div className="flex justify-end gap-4 pt-2">
+                <button type="button" onClick={onCancel} className="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg">Cancel</button>
+                <button type="submit" className="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg" disabled={!selectedRequest}>Send Proposal</button>
+            </div>
+        </form>
+    );
+};
+
+
+const CustomerRequests = ({ requests, showModal, hideModal }) => {
+    const activeRequests = requests.filter(r => r.status !== 'delivered' && r.status !== 'declined');
+    const historicalRequests = requests.filter(r => r.status === 'delivered' || r.status === 'declined');
+
+    return (
+        <div>
+            <h3 className="text-2xl font-bold text-cyan-800 mb-4">My Active Orders</h3>
+            <div className="bg-white p-4 rounded-lg shadow-md mb-8">
+                {activeRequests.length > 0 ? (
+                    <ul className="space-y-4">
+                        {activeRequests.map(req => <RequestStatus key={req.id} request={req} showModal={showModal} hideModal={hideModal} />)}
+                    </ul>
+                ) : (
+                    <p className="text-gray-500">You have no active orders.</p>
+                )}
+            </div>
+
+            <h3 className="text-2xl font-bold text-gray-700 mb-4 flex items-center"><History className="mr-3 h-6 w-6"/> Order History</h3>
+            <div className="bg-white p-4 rounded-lg shadow-md">
+                {historicalRequests.length > 0 ? (
+                    <ul className="space-y-4">
+                        {historicalRequests.map(req => <RequestStatus key={req.id} request={req} showModal={showModal} hideModal={hideModal} />)}
+                    </ul>
+                ) : (
+                    <p className="text-gray-500">You have no past orders.</p>
+                )}
+            </div>
+        </div>
+    );
+};
+
+const SimpleItineraryCard = ({ itinerary, onPropose }) => (
+    <div className="bg-white p-3 rounded-lg shadow-sm flex items-center justify-between">
+        <div className="flex items-center">
+            <Plane className="h-6 w-6 text-blue-500 mr-4" />
+            <p className="font-semibold">{itinerary.from} <ArrowRight className="inline-block mx-2 h-4 w-4" /> {itinerary.to}</p>
+        </div>
+        <div className="flex items-center gap-4">
+            <p className="text-sm text-gray-500">{new Date(itinerary.date).toLocaleDateString()}</p>
+            <button onClick={onPropose} className="bg-green-500 hover:bg-green-600 text-white text-sm font-bold py-1 px-3 rounded-lg">Propose Delivery</button>
+        </div>
+    </div>
+);
+
+
+// --- Traveler Components ---
+
+const OfferForm = ({ request, onSubmit, onCancel }) => {
+    const [price, setPrice] = useState('');
+    const [error, setError] = useState('');
+
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        const numPrice = parseFloat(price);
+        if (numPrice > 0) {
+            onSubmit(numPrice);
+        } else {
+            setError('Please enter a valid price.');
+        }
+    };
+
+    return (
+        <form onSubmit={handleSubmit}>
+            <p className="mb-4">Enter your proposed transport fee for delivering "{request.productName}".</p>
+            <div className="relative">
+                <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-500">$</span>
+                <input
+                    type="number"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    min="0.01"
+                    step="0.01"
+                    className="w-full p-2 pl-7 border rounded mb-2"
+                    placeholder="e.g., 25.00"
+                    autoFocus
+                />
+            </div>
+            {error && <p className="text-red-500 text-sm mb-4">{error}</p>}
+            <div className="flex justify-end gap-4 mt-4">
+                <button type="button" onClick={onCancel} className="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg">Cancel</button>
+                <button type="submit" className="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg">Make Offer</button>
+            </div>
+        </form>
+    );
+};
+
+const NegotiateQuantityForm = ({ request, availableSpace, onSubmit, onCancel }) => {
+    const originalWeight = request.quantity * (request.weight || 0);
+    const maxQuantity = Math.floor(availableSpace / (request.weight || 1));
+
+    const [newQuantity, setNewQuantity] = useState(maxQuantity > 0 ? maxQuantity : 1);
+    const [price, setPrice] = useState('');
+    const [error, setError] = useState('');
+
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        const numQuantity = parseInt(newQuantity);
+        const numPrice = parseFloat(price);
+        if (numQuantity > 0 && numQuantity <= maxQuantity && numPrice > 0) {
+            onSubmit(request, numQuantity, numPrice);
+        } else {
+            setError('Please enter a valid quantity and price within your space limit.');
+        }
+    };
+    
+    const newWeight = newQuantity * (request.weight || 0);
+
+    return (
+        <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+                <p className="font-semibold text-red-600">This delivery exceeds your available space!</p>
+                <p className="text-sm">Original request: {request.quantity} items ({originalWeight.toFixed(2)} kg)</p>
+                <p className="text-sm">Your available space: {availableSpace.toFixed(2)} kg</p>
+                <p className="text-sm">You can carry a maximum of {maxQuantity} items.</p>
+            </div>
+            <div>
+                <label className="block text-sm font-medium">Propose New Quantity</label>
+                <input
+                    type="number"
+                    value={newQuantity}
+                    onChange={(e) => setNewQuantity(e.target.value)}
+                    max={maxQuantity}
+                    min="1"
+                    className="w-full p-2 border rounded"
+                    required
+                />
+                 <p className="text-sm text-gray-500 mt-1">New total weight: {newWeight.toFixed(2)} kg</p>
+            </div>
+             <div>
+                <label className="block text-sm font-medium">Transport Fee for New Quantity ($)</label>
+                <input
+                    type="number"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    min="0.01" step="0.01"
+                    className="w-full p-2 border rounded"
+                    placeholder="e.g., 20.00"
+                    required
+                />
+            </div>
+            {error && <p className="text-red-500 text-sm">{error}</p>}
+            <div className="flex justify-end gap-4 pt-2">
+                <button type="button" onClick={onCancel} className="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg">Cancel</button>
+                <button type="submit" className="bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 px-4 rounded-lg">Send Proposal</button>
+            </div>
+        </form>
+    );
+};
+
+
+const TravelerDashboard = ({ userId, userData, showModal, hideModal }) => {
+    const [activeTab, setActiveTab] = useState('itineraries');
+    const [itineraries, setItineraries] = useState([]);
+    const [showAddForm, setShowAddForm] = useState(false);
+    const [acceptedJobs, setAcceptedJobs] = useState([]);
+    const [customerOffers, setCustomerOffers] = useState([]);
+
+    useEffect(() => {
+        const q = query(collection(db, paths.itineraries()), where("travelerId", "==", userId));
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            setItineraries(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        });
+        return () => unsubscribe();
+    }, [userId]);
+
+    useEffect(() => {
+        const q = query(collection(db, paths.requests()), where("travelerId", "==", userId));
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            const allRequests = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setAcceptedJobs(allRequests.filter(r => r.status !== 'customer_offer'));
+            setCustomerOffers(allRequests.filter(r => r.status === 'customer_offer'));
+        });
+        return () => unsubscribe();
+    }, [userId]);
+    
+    const handleAddItinerary = async (itinerary) => {
+        await addDoc(collection(db, paths.itineraries()), {
+            ...itinerary,
+            travelerId: userId,
+            ticketName: userData.name,
+        });
+        setShowAddForm(false);
+    };
+
+    const TabButton = ({ tabName, label, count }) => (
+        <button
+            onClick={() => setActiveTab(tabName)}
+            className={`py-2 px-4 font-semibold rounded-t-lg transition-colors duration-300 flex items-center ${activeTab === tabName ? 'bg-white text-cyan-700' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
+        >
+            {label} {count > 0 && <span className="ml-2 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">{count}</span>}
+        </button>
+    );
+
+    return (
+        <div className="container mx-auto">
+             <div className="flex border-b border-gray-300">
+                <TabButton tabName="itineraries" label="My Itineraries" />
+                <TabButton tabName="jobs" label="Available Jobs" />
+                <TabButton tabName="offers" label="Customer Offers" count={customerOffers.length} />
+                <TabButton tabName="deliveries" label="My Deliveries" />
+                <TabButton tabName="wallet" label="Wallet" />
+                <TabButton tabName="messages" label="Messages" />
+            </div>
+            <div className="bg-white p-6 rounded-b-lg shadow-md">
+                {activeTab === 'itineraries' && (
+                    <div>
+                        <div className="flex justify-end mb-4">
+                            <button
+                                onClick={() => setShowAddForm(!showAddForm)}
+                                className="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300 flex items-center"
+                            >
+                                <Plus className="mr-2 h-5 w-5" /> {showAddForm ? 'Cancel' : 'Add Itinerary'}
+                            </button>
+                        </div>
+                        {showAddForm && <AddItineraryForm onSubmit={handleAddItinerary} />}
+                        <div className="space-y-4">
+                            {itineraries.length > 0 ? itineraries.map(i => <ItineraryCard key={i.id} itinerary={i} />) : <p>You have no upcoming trips.</p>}
+                        </div>
+                    </div>
+                )}
+                {activeTab === 'jobs' && (
+                    <AvailableJobs userId={userId} itineraries={itineraries} showModal={showModal} hideModal={hideModal} />
+                )}
+                {activeTab === 'offers' && (
+                    <CustomerOffersList offers={customerOffers} showModal={showModal} hideModal={hideModal} />
+                )}
+                {activeTab === 'deliveries' && (
+                    <AcceptedJobsList jobs={acceptedJobs} showModal={showModal} hideModal={hideModal} />
+                )}
+                {activeTab === 'wallet' && <WalletDashboard userId={userId} userData={userData} />}
+                {activeTab === 'messages' && <MessagesDashboard userId={userId} />}
+            </div>
+        </div>
+    );
+};
+
+const CustomerOffersList = ({ offers, showModal, hideModal }) => {
+    const handleAccept = async (offerId) => {
+        await updateDoc(doc(db, paths.request(offerId)), { status: 'matched' });
+    };
+    const handleDecline = async (offerId) => {
+        await updateDoc(doc(db, paths.request(offerId)), { 
+            status: 'pending_transport', 
+            travelerId: null, 
+            transportFee: null,
+            lastOfferBy: null,
+        });
+    };
+    return (
+        <div>
+            <h3 className="text-2xl font-bold text-cyan-800 mb-4">Incoming Customer Offers</h3>
+            <div className="space-y-4">
+                {offers.length > 0 ? offers.map(offer => (
+                    <div key={offer.id} className="bg-white p-4 rounded-lg shadow-md">
+                        <p className="font-bold">{offer.productName}</p>
+                        <p className="text-sm text-gray-600">
+                            Route: <span className="font-semibold">{offer.origin}</span> to <span className="font-semibold">{offer.destination}</span>
+                        </p>
+                        <p className="text-sm my-2">Customer's Offer: <span className="font-bold text-green-600">${offer.transportFee}</span></p>
+                        <div className="flex gap-2 mt-2">
+                             <button onClick={() => handleAccept(offer.id)} className="bg-green-500 text-white px-3 py-1 rounded-lg text-sm">Accept</button>
+                             <button onClick={() => handleDecline(offer.id)} className="bg-red-500 text-white px-3 py-1 rounded-lg text-sm">Decline</button>
+                             <button className="bg-gray-200 px-3 py-1 rounded-lg text-sm">Counter-Offer</button>
+                        </div>
+                    </div>
+                )) : <p>You have no offers from customers.</p>}
+            </div>
+        </div>
+    );
+};
+
+const AddItineraryForm = ({ onSubmit }) => {
+    const [itinerary, setItinerary] = useState({ from: '', to: '', date: '', space: '', ticketFile: null });
+
+    const handleLocationChange = (fieldName, value) => {
+        setItinerary(prev => ({ ...prev, [fieldName]: value }));
+    };
+
+    const handleChange = (e) => {
+        const { name, value, files } = e.target;
+        if (name === 'ticketFile') {
+            setItinerary(prev => ({ ...prev, ticketFile: files[0] }));
+        } else {
+            setItinerary(prev => ({ ...prev, [name]: value }));
+        }
+    };
+
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        const itineraryData = { ...itinerary, ticketFileName: itinerary.ticketFile?.name };
+        delete itineraryData.ticketFile; 
+        onSubmit(itineraryData);
+        setItinerary({ from: '', to: '', date: '', space: '', ticketFile: null });
+    };
+
+    return (
+        <div className="bg-white p-6 rounded-lg shadow-md mb-6">
+            <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <AirportAutocomplete value={itinerary.from} onChange={(value) => handleLocationChange('from', value)} placeholder="Select Departure Airport" />
+                    <AirportAutocomplete value={itinerary.to} onChange={(value) => handleLocationChange('to', value)} placeholder="Select Arrival Airport" />
+                    <input name="date" type="date" value={itinerary.date} onChange={handleChange} className="p-2 border rounded" required />
+                    <input name="space" type="number" value={itinerary.space} onChange={handleChange} placeholder="Available Space (kg)" className="p-2 border rounded" required />
+                </div>
+                <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Upload Flight Ticket</label>
+                    <input name="ticketFile" type="file" onChange={handleChange} className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-cyan-50 file:text-cyan-700 hover:file:bg-cyan-100" required />
+                </div>
+                <button type="submit" className="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300">Add Trip</button>
+            </form>
+        </div>
+    );
+};
+
+const ItineraryCard = ({ itinerary }) => (
+    <div className="bg-white p-4 rounded-lg shadow-md flex items-center justify-between">
+        <div className="flex items-center space-x-4">
+            <Plane className="h-8 w-8 text-blue-500" />
+            <div>
+                <p className="font-bold text-lg">{itinerary.from} <ArrowRight className="inline-block mx-2 h-5 w-5" /> {itinerary.to}</p>
+                <p className="text-sm text-gray-500">{new Date(itinerary.date).toDateString()} | {itinerary.space}kg available</p>
+            </div>
+        </div>
+        {itinerary.ticketFileName && (
+            <div className="flex items-center text-green-600" title={`Ticket: ${itinerary.ticketFileName} (${itinerary.ticketName})`}>
+                <Ticket className="h-6 w-6" />
+                <span className="ml-1 text-xs font-semibold hidden md:inline">Verified</span>
+            </div>
+        )}
+    </div>
+);
+
+const AcceptedJobsList = ({ jobs, showModal, hideModal }) => {
+    const activeJobs = jobs.filter(j => j.status === 'matched' || j.status === 'in_transit');
+    const historicalJobs = jobs.filter(j => j.status === 'delivered');
+
+    return (
+        <div>
+            <h3 className="text-2xl font-bold text-cyan-800 mb-4 flex items-center"><Briefcase className="mr-3 h-6 w-6" /> My Active Deliveries</h3>
+            <div className="bg-white p-4 rounded-lg shadow-md mb-8">
+                <div className="space-y-4">
+                    {activeJobs.length > 0 ? activeJobs.map(job => (
+                        <div key={job.id} className="p-3 border rounded-lg">
+                            <RequestStatus request={job} showModal={showModal} hideModal={hideModal} />
+                        </div>
+                    )) : <p className="text-gray-500">You have no active deliveries.</p>}
+                </div>
+            </div>
+
+            <h3 className="text-2xl font-bold text-gray-700 mb-4 flex items-center"><History className="mr-3 h-6 w-6" /> Delivery History</h3>
+            <div className="bg-white p-4 rounded-lg shadow-md">
+                <div className="space-y-4">
+                    {historicalJobs.length > 0 ? historicalJobs.map(job => (
+                        <div key={job.id} className="p-3 border rounded-lg">
+                           <RequestStatus request={job} showModal={showModal} hideModal={hideModal} />
+                        </div>
+                    )) : <p className="text-gray-500">You have no past deliveries.</p>}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const AvailableJobs = ({ userId, itineraries, showModal, hideModal }) => {
+    const [availableJobs, setAvailableJobs] = useState([]);
+    
+    useEffect(() => {
+        const q = query(collection(db, paths.requests()), where("status", "==", "pending_transport"));
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            const allJobs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            
+            const matchedJobs = allJobs.filter(job => {
+                if (job.isWaved || job.isMarketplaceRequest) {
+                    return itineraries.some(itin => job.destination?.toLowerCase().includes(itin.to.toLowerCase()));
+                } else {
+                    return itineraries.some(itin => 
+                        job.origin?.toLowerCase().includes(itin.from.toLowerCase()) &&
+                        job.destination?.toLowerCase().includes(itin.to.toLowerCase())
+                    );
+                }
+            });
+
+            setAvailableJobs(matchedJobs);
+        });
+        return () => unsubscribe();
+    }, [itineraries]);
+
+    const handleAcceptJob = async (request, price) => {
+        hideModal();
+        const requestRef = doc(db, paths.request(request.id));
+        await updateDoc(requestRef, {
+            status: 'matched',
+            travelerId: userId,
+            transportFee: price,
+            lastOfferBy: 'traveler',
+        });
+        showModal('Offer Sent!', <p>Your offer has been sent to the customer for approval.</p>);
+    };
+    
+    const handleOfferClick = (job) => {
+        const totalWeight = job.quantity * (job.weight || 0);
+
+        const matchingItinerary = itineraries.find(itin => {
+            if (job.isWaved || job.isMarketplaceRequest) return job.destination?.toLowerCase().includes(itin.to.toLowerCase());
+            return job.origin?.toLowerCase().includes(itin.from.toLowerCase()) &&
+                   job.destination?.toLowerCase().includes(itin.to.toLowerCase());
+        });
+
+        if (!matchingItinerary) {
+            showModal("No Matching Itinerary", <p>You do not have a suitable itinerary for this job's route.</p>);
+            return;
+        }
+
+        const availableSpace = matchingItinerary.space;
+
+        if (totalWeight > availableSpace) {
+            showModal(
+                'Weight Exceeds Space',
+                <NegotiateQuantityForm
+                    request={job}
+                    availableSpace={availableSpace}
+                    onSubmit={handleNegotiationSubmit}
+                    onCancel={hideModal}
+                />
+            );
+        } else {
+            showModal(
+                'Make Transport Offer',
+                <OfferForm request={job} onSubmit={(price) => handleAcceptJob(job, price)} onCancel={hideModal} />
+            );
+        }
+    };
+    
+    const handleNegotiationSubmit = async (request, newQuantity, price) => {
+        hideModal();
+        const requestRef = doc(db, paths.request(request.id));
+        await updateDoc(requestRef, {
+            status: 'quantity_negotiation',
+            travelerId: userId,
+            originalQuantity: request.quantity,
+            negotiatedQuantity: newQuantity,
+            transportFee: price,
+        });
+        showModal('Proposal Sent', <p>Your proposal for a new quantity and transport fee has been sent to the customer.</p>);
+    };
+
+    return (
+        <div>
+            <h3 className="text-2xl font-bold text-cyan-800 mb-4">Available Delivery Jobs</h3>
+            <div className="space-y-4">
+                {availableJobs.length > 0 ? availableJobs.map(job => (
+                    <div key={job.id} className="bg-white p-4 rounded-lg shadow-md">
+                        <p className="font-bold">{job.productName}</p>
+                        <p className={`text-sm font-semibold ${job.isWaved ? 'text-purple-600' : 'text-cyan-600'}`}>
+                            {job.isWaved ? 'Waved Request' : 'Standard Delivery'}
+                        </p>
+                        <p className="text-sm text-gray-700 italic my-2">"{job.description}"</p>
+                        <p className="text-sm text-gray-600">
+                            Route: <span className="font-semibold">{job.origin || 'Any'}</span> to <span className="font-semibold">{job.destination}</span>
+                        </p>
+                        <p className="text-sm my-2">Quantity: {job.quantity || 'N/A'}</p>
+                        <button 
+                            onClick={() => handleOfferClick(job)}
+                            className="mt-2 bg-green-500 hover:bg-green-600 text-white font-bold py-1 px-3 rounded-lg transition duration-300">
+                            Make an Offer
+                        </button>
+                    </div>
+                )) : <p className="text-gray-500">No matching jobs for your itineraries right now.</p>}
+            </div>
+        </div>
+    );
+};
+
+// --- Shared Components ---
+
+const NegotiationControls = ({ request, onAccept, onDecline, onCounter }) => {
+    const [counterPrice, setCounterPrice] = useState(request.transportFee);
+    const [showCounter, setShowCounter] = useState(false);
+    const isCustomer = auth.currentUser.uid === request.customerId;
+    const isTraveler = auth.currentUser.uid === request.travelerId;
+
+    const handleCounter = () => {
+        onCounter(counterPrice);
+        setShowCounter(false);
+    }
+    
+    const myTurn = (isCustomer && request.lastOfferBy === 'traveler') || (isTraveler && request.lastOfferBy === 'customer');
+
+    if (!myTurn) {
+        return <p className="text-sm text-gray-500 italic">Waiting for the other party to respond.</p>;
+    }
+
+    return (
+        <div className="bg-gray-100 p-3 rounded-lg mt-2">
+            <p className="text-sm font-semibold">Latest Offer: <span className="text-green-600">${request.transportFee}</span></p>
+            {showCounter ? (
+                <div className="mt-2 space-y-2">
+                    <div className="flex items-center gap-2">
+                        <button onClick={() => setCounterPrice(p => Math.max(1, p - 1))} className="bg-gray-300 p-1 rounded-full"><Minus size={16}/></button>
+                        <input type="number" value={counterPrice} onChange={(e) => setCounterPrice(parseFloat(e.target.value))} className="w-24 p-1 border rounded text-center" />
+                        <button onClick={() => setCounterPrice(p => p + 1)} className="bg-gray-300 p-1 rounded-full"><Plus size={16}/></button>
+                    </div>
+                    <div className="flex gap-2">
+                        <button onClick={handleCounter} className="bg-orange-500 text-white px-3 py-1 rounded-lg text-sm">Send Counter</button>
+                        <button onClick={() => setShowCounter(false)} className="bg-gray-200 px-3 py-1 rounded-lg text-sm">Cancel</button>
+                    </div>
+                </div>
+            ) : (
+                <div className="flex gap-2 mt-2">
+                    <button onClick={onAccept} className="bg-green-500 text-white px-3 py-1 rounded-lg text-sm">Accept</button>
+                    <button onClick={onDecline} className="bg-red-500 text-white px-3 py-1 rounded-lg text-sm">Decline</button>
+                    <button onClick={() => setShowCounter(true)} className="bg-gray-200 px-3 py-1 rounded-lg text-sm">Counter-Offer</button>
+                </div>
+            )}
+        </div>
+    );
+};
+
+const RequestStatus = ({ request, showModal, hideModal }) => {
+    const [showChat, setShowChat] = useState(false);
+
+    const handleCustomerApproval = async () => {
+        hideModal();
+        const platformFee = request.transportFee * COMMISSION_RATE;
+        const totalCost = request.transportFee + platformFee;
+        
+        // Use a transaction to ensure atomicity
+        try {
+            await runTransaction(db, async (transaction) => {
+                const customerRef = doc(db, paths.user(request.customerId));
+                const customerDoc = await transaction.get(customerRef);
+
+                if (!customerDoc.exists() || customerDoc.data().walletBalance < totalCost) {
+                    throw "Insufficient funds.";
+                }
+
+                const newBalance = customerDoc.data().walletBalance - totalCost;
+                transaction.update(customerRef, { walletBalance: newBalance });
+
+                const requestRef = doc(db, paths.request(request.id));
+                transaction.update(requestRef, { 
+                    status: 'in_transit',
+                    platformFee: platformFee,
+                    totalCost: totalCost,
+                });
+            });
+        } catch (e) {
+            console.error("Transaction failed: ", e);
+            alert("Payment failed: " + e);
+        }
+    }
+    
+    const handleAcceptNegotiation = async () => {
+        const requestRef = doc(db, paths.request(request.id));
+        await updateDoc(requestRef, {
+            quantity: request.negotiatedQuantity,
+            status: 'matched',
+        });
+    };
+
+    const handleDeclineNegotiation = async () => {
+        const requestRef = doc(db, paths.request(request.id));
+        await updateDoc(requestRef, {
+            status: 'pending_transport',
+            travelerId: null,
+            negotiatedQuantity: null,
+            originalQuantity: null,
+            transportFee: null,
+        });
+    };
+    
+    const handleNegotiationAccept = async () => {
+        await updateDoc(doc(db, paths.request(request.id)), { status: 'matched' });
+    };
+    const handleNegotiationDecline = async () => {
+        await updateDoc(doc(db, paths.request(request.id)), { 
+            status: 'pending_transport', 
+            travelerId: null, 
+            transportFee: null,
+            lastOfferBy: null,
+        });
+    };
+    const handleNegotiationCounter = async (newPrice) => {
+        const isCustomer = auth.currentUser.uid === request.customerId;
+        await updateDoc(doc(db, paths.request(request.id)), {
+            transportFee: newPrice,
+            lastOfferBy: isCustomer ? 'customer' : 'traveler',
+        });
+    };
+
+    const openConfirmModal = () => {
+        const platformFee = request.transportFee * COMMISSION_RATE;
+        const totalCost = request.transportFee + platformFee;
+        showModal(
+            'Confirm Payment',
+            <div>
+                <div className="space-y-2 mb-6">
+                    <p className="flex justify-between"><span>Transport Fee:</span> <span>${request.transportFee.toFixed(2)}</span></p>
+                    <p className="flex justify-between"><span>Platform Fee ({COMMISSION_RATE * 100}%):</span> <span>${platformFee.toFixed(2)}</span></p>
+                    <p className="flex justify-between font-bold text-lg border-t pt-2"><span>Total Cost:</span> <span>${totalCost.toFixed(2)}</span></p>
+                </div>
+                <div className="flex justify-end gap-4">
+                    <button onClick={hideModal} className="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded-lg">Cancel</button>
+                    <button onClick={handleCustomerApproval} className="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg">Confirm & Pay</button>
+                </div>
+            </div>
+        );
+    };
+
+    const renderStatus = () => {
+        const isNegotiation = ['customer_offer', 'matched'].includes(request.status) && request.lastOfferBy;
+        
+        switch (request.status) {
+            case 'pending_approval':
+                return <p className="flex items-center text-yellow-600"><Clock className="mr-2 h-4 w-4" />Waiting for manufacturer approval.</p>;
+            case 'pending_transport':
+                return <p className="flex items-center text-cyan-600"><Package className="mr-2 h-4 w-4" />Approved. Waiting for a traveler to pick up.</p>;
+            case 'quantity_negotiation':
+                return (
+                    <div className="text-orange-600 bg-orange-50 p-3 rounded-lg">
+                        <p className="font-semibold flex items-center"><User className="mr-2 h-4 w-4" />Traveler Proposal</p>
+                        <p className="text-sm mt-1">The traveler has proposed a new quantity due to luggage space limits.</p>
+                        <p className="text-sm mt-2">Original: {request.originalQuantity} items</p>
+                        <p className="text-sm font-bold">New Proposal: {request.negotiatedQuantity} items for ${request.transportFee}</p>
+                        {auth.currentUser.uid === request.customerId && (
+                             <div className="flex gap-2 mt-3">
+                                <button onClick={handleAcceptNegotiation} className="bg-green-500 text-white px-3 py-1 rounded-lg text-sm">Accept</button>
+                                <button onClick={handleDeclineNegotiation} className="bg-red-500 text-white px-3 py-1 rounded-lg text-sm">Decline</button>
+                            </div>
+                        )}
+                    </div>
+                );
+            case 'customer_offer':
+            case 'matched':
+                 return (
+                    <div className="text-blue-600">
+                        <p className="flex items-center"><User className="mr-2 h-4 w-4" />
+                            {request.status === 'matched' ? 'Deal Accepted!' : 'Negotiation in Progress'}
+                        </p>
+                        {isNegotiation ? (
+                             <NegotiationControls 
+                                request={request} 
+                                onAccept={handleNegotiationAccept}
+                                onDecline={handleNegotiationDecline}
+                                onCounter={handleNegotiationCounter}
+                             />
+                        ) : (
+                             auth.currentUser.uid === request.customerId && <button onClick={openConfirmModal} className="mt-2 bg-green-500 text-white px-3 py-1 rounded-lg">Finalize & Pay</button>
+                        )}
+                    </div>
+                 );
+            case 'in_transit':
+                return (
+                    <div>
+                        <p className="flex items-center text-green-600"><Truck className="mr-2 h-4 w-4" />In Transit! Your item is on its way.</p>
+                        <div className="mt-2 h-40 bg-gray-200 rounded-lg flex items-center justify-center">
+                            <MapPin className="h-10 w-10 text-gray-400" />
+                            <p className="ml-2 text-gray-500">Real-time map placeholder</p>
+                        </div>
+                    </div>
+                );
+            case 'delivered':
+                return <p className="flex items-center text-gray-500"><CheckCircle className="mr-2 h-4 w-4" />Delivered.</p>;
+            case 'declined':
+                return <p className="flex items-center text-red-600"><XCircle className="mr-2 h-4 w-4" />Declined by manufacturer.</p>;
+            default:
+                return <p>{request.status}</p>;
+        }
+    };
+
+    return (
+        <li className="border-b pb-4 last:border-b-0">
+            <div className="flex justify-between items-start">
+                <div>
+                    <p className="font-bold">{request.isWaved ? request.productName : `Order: ${request.productName}`}</p>
+                    <p className="text-sm text-gray-700 italic my-2">"{request.description}"</p>
+                </div>
+                <button onClick={() => setShowChat(!showChat)} className="text-gray-400 hover:text-cyan-600"><MessageSquare size={20}/></button>
+            </div>
+            {renderStatus()}
+            {showChat && <ChatBox requestId={request.id} />}
+        </li>
+    );
+};
+
+const ChatBox = ({ requestId }) => {
+    const [messages, setMessages] = useState([]);
+    const [newMessage, setNewMessage] = useState('');
+    const userId = auth.currentUser.uid;
+
+    useEffect(() => {
+        const requestRef = doc(db, paths.request(requestId));
+        const unsubscribe = onSnapshot(requestRef, (doc) => {
+            setMessages(doc.data()?.messages || []);
+        });
+        return unsubscribe;
+    }, [requestId]);
+
+    const handleSendMessage = async (e) => {
+        e.preventDefault();
+        if (newMessage.trim() === '') return;
+        const requestRef = doc(db, paths.request(requestId));
+        await updateDoc(requestRef, {
+            messages: arrayUnion({
+                text: newMessage,
+                senderId: userId,
+                timestamp: new Date()
+            })
+        });
+        setNewMessage('');
+    };
+
+    return (
+        <div className="mt-4 p-2 border rounded-lg bg-gray-50">
+            <div className="h-32 overflow-y-auto mb-2 p-2 border-b">
+                {messages.map((msg, index) => (
+                    <div key={index} className={`text-sm my-1 ${msg.senderId === userId ? 'text-right' : 'text-left'}`}>
+                        <p className={`inline-block py-1 px-2 rounded-lg ${msg.senderId === userId ? 'bg-cyan-100' : 'bg-gray-200'}`}>{msg.text}</p>
+                    </div>
+                ))}
+            </div>
+            <form onSubmit={handleSendMessage} className="flex gap-2">
+                <input 
+                    value={newMessage}
+                    onChange={(e) => setNewMessage(e.target.value)}
+                    placeholder="Type your message..."
+                    className="flex-grow p-1 border rounded"
+                />
+                <button type="submit" className="bg-cyan-500 text-white px-3 rounded">Send</button>
+            </form>
+        </div>
+    );
+};
+
+const MessagesDashboard = ({ userId }) => {
+    const [chats, setChats] = useState([]);
+    const [activeChatId, setActiveChatId] = useState(null);
+    const [newChatUid, setNewChatUid] = useState('');
+
+    useEffect(() => {
+        const q = query(collection(db, paths.chats()), where("participants", "array-contains", userId));
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            setChats(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        });
+        return unsubscribe;
+    }, [userId]);
+
+    const handleStartChat = async (e) => {
+        e.preventDefault();
+        if (newChatUid.trim() === '' || newChatUid === userId) return;
+
+        const chatId = [userId, newChatUid].sort().join('_');
+        const chatRef = doc(db, paths.chat(chatId));
+        const chatSnap = await getDoc(chatRef);
+
+        if (!chatSnap.exists()) {
+            await setDoc(chatRef, {
+                participants: [userId, newChatUid],
+                createdAt: serverTimestamp(),
+            });
+        }
+        setActiveChatId(chatId);
+        setNewChatUid('');
+    };
+    
+    const getOtherParticipant = (participants) => participants.find(p => p !== userId);
+
+    return (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 h-[60vh]">
+            <div className="md:col-span-1 border-r pr-4 flex flex-col">
+                <form onSubmit={handleStartChat} className="flex gap-2 mb-4">
+                    <input 
+                        value={newChatUid}
+                        onChange={(e) => setNewChatUid(e.target.value)}
+                        placeholder="Enter user UID to chat"
+                        className="flex-grow p-2 border rounded"
+                    />
+                    <button type="submit" className="bg-cyan-500 text-white p-2 rounded"><Send size={20}/></button>
+                </form>
+                <div className="overflow-y-auto">
+                    {chats.map(chat => (
+                        <div 
+                            key={chat.id} 
+                            onClick={() => setActiveChatId(chat.id)}
+                            className={`p-2 rounded cursor-pointer ${activeChatId === chat.id ? 'bg-cyan-100' : 'hover:bg-gray-100'}`}
+                        >
+                            <p className="font-semibold text-sm truncate">{getOtherParticipant(chat.participants)}</p>
+                        </div>
+                    ))}
+                </div>
+            </div>
+            <div className="md:col-span-2">
+                {activeChatId ? (
+                    <DirectChatBox chatId={activeChatId} userId={userId} />
+                ) : (
+                    <div className="flex items-center justify-center h-full bg-gray-50 rounded-lg">
+                        <p className="text-gray-500">Select a chat or start a new one.</p>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+const DirectChatBox = ({ chatId, userId }) => {
+    const [messages, setMessages] = useState([]);
+    const [newMessage, setNewMessage] = useState('');
+    const messagesEndRef = useRef(null);
+
+    useEffect(() => {
+        const chatRef = doc(db, paths.chat(chatId));
+        const unsubscribe = onSnapshot(chatRef, (doc) => {
+            setMessages(doc.data()?.messages || []);
+        });
+        return unsubscribe;
+    }, [chatId]);
+
+    useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, [messages]);
+
+    const handleSendMessage = async (e) => {
+        e.preventDefault();
+        if (newMessage.trim() === '') return;
+        const chatRef = doc(db, paths.chat(chatId));
+        await updateDoc(chatRef, {
+            messages: arrayUnion({
+                text: newMessage,
+                senderId: userId,
+                timestamp: new Date()
+            })
+        }, { merge: true });
+        setNewMessage('');
+    };
+    
+    return (
+        <div className="flex flex-col h-full">
+            <div className="flex-grow overflow-y-auto mb-2 p-2 border rounded-lg bg-gray-50">
+                {messages.map((msg, index) => (
+                    <div key={index} className={`text-sm my-1 ${msg.senderId === userId ? 'text-right' : 'text-left'}`}>
+                        <p className={`inline-block py-1 px-2 rounded-lg ${msg.senderId === userId ? 'bg-cyan-100' : 'bg-gray-200'}`}>{msg.text}</p>
+                    </div>
+                ))}
+                <div ref={messagesEndRef} />
+            </div>
+            <form onSubmit={handleSendMessage} className="flex gap-2">
+                <input 
+                    value={newMessage}
+                    onChange={(e) => setNewMessage(e.target.value)}
+                    placeholder="Type your message..."
+                    className="flex-grow p-2 border rounded"
+                />
+                <button type="submit" className="bg-cyan-500 text-white px-4 rounded">Send</button>
+            </form>
+        </div>
+    );
+};
+
+// NEW: Component for Wallet
+const WalletDashboard = ({ userId, userData }) => {
+    const [voucher, setVoucher] = useState('');
+    const [message, setMessage] = useState('');
+
+    const handleTopUp = async (e) => {
+        e.preventDefault();
+        const amount = parseFloat(voucher);
+        if (isNaN(amount) || amount <= 0) {
+            setMessage('Invalid voucher amount.');
+            return;
+        }
+
+        const userRef = doc(db, paths.user(userId));
+        try {
+            await runTransaction(db, async (transaction) => {
+                const userDoc = await transaction.get(userRef);
+                if (!userDoc.exists()) {
+                    throw "User does not exist!";
+                }
+                const newBalance = (userDoc.data().walletBalance || 0) + amount;
+                transaction.update(userRef, { walletBalance: newBalance });
+            });
+            setMessage(`Successfully added $${amount} to your wallet!`);
+            setVoucher('');
+        } catch (error) {
+            setMessage('Failed to top up wallet.');
+            console.error(error);
+        }
+    };
+
+    return (
+        <div>
+            <div className="bg-cyan-600 text-white p-6 rounded-lg shadow-lg mb-6">
+                <h3 className="text-lg font-semibold">Current Balance</h3>
+                <p className="text-4xl font-bold">${userData?.walletBalance?.toFixed(2) || '0.00'}</p>
+            </div>
+            <div>
+                <h3 className="text-xl font-bold mb-4">Top Up Wallet</h3>
+                <form onSubmit={handleTopUp} className="flex gap-2">
+                    <input 
+                        type="text"
+                        value={voucher}
+                        onChange={(e) => setVoucher(e.target.value)}
+                        placeholder="Enter Voucher Code (e.g., 50 for $50)"
+                        className="flex-grow p-2 border rounded"
+                    />
+                    <button type="submit" className="bg-green-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-green-600">Top Up</button>
+                </form>
+                {message && <p className="mt-2 text-sm text-green-600">{message}</p>}
+                <p className="text-xs text-gray-500 mt-2">This is a simulation. Enter any number to add that amount to your balance.</p>
+            </div>
+        </div>
+    );
+};
